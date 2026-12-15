@@ -4,3 +4,5 @@ nav:
   - ホーム: index.md
 plugins:
   - techdocs-core
+extra_css:
+  - stylesheets/github.css
