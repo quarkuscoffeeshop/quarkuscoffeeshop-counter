@@ -330,7 +330,7 @@ spec:
             CAND_URL=$(echo "$PGSQL_URL" | sed "s/currentSchema=[^&]*/currentSchema=$SCHEMA/")
             case "$CAND_URL" in *"currentSchema=$SCHEMA"*) ;; *) echo "ERROR: PGSQL_URL に currentSchema が無く、candidate の DB を分けられません"; exit 1;; esac
             oc set env deployment/counter-candidate PGSQL_URL="$CAND_URL" -n $NS
-            oc rollout status deployment/counter-candidate -n $NS --timeout=300s
+            oc rollout status deployment/counter-candidate -n $NS --timeout=600s
       workspaces:
         - name: source
           workspace: shared-workspace
