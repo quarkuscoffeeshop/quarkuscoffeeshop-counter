@@ -330,7 +330,19 @@ spec:
             CAND_URL=$(echo "$PGSQL_URL" | sed "s/currentSchema=[^&]*/currentSchema=$SCHEMA/")
             case "$CAND_URL" in *"currentSchema=$SCHEMA"*) ;; *) echo "ERROR: PGSQL_URL に currentSchema が無く、candidate の DB を分けられません"; exit 1;; esac
             oc set env deployment/counter-candidate PGSQL_URL="$CAND_URL" -n $NS
-            oc rollout status deployment/counter-candidate -n $NS --timeout=600s
+            if ! oc rollout status deployment/counter-candidate -n $NS --timeout=600s; then
+              # 失敗の原因が、後片付け (finally) で消えてしまうので、先にログと状態を、出力に残す
+              echo "================ candidate が起動しません。診断の情報 ================"
+              oc get pods -n $NS -l app=counter-candidate -o wide || true
+              for P in $(oc get pods -n $NS -l app=counter-candidate -o name | head -3); do
+                echo "--- $P の状態"
+                oc get $P -n $NS -o jsonpath='{range .status.containerStatuses[*]}{.state}{" last="}{.lastState}{"\n"}{end}' || true
+                echo "--- $P の前回のログ (末尾 80 行)"
+                oc logs $P -n $NS --previous --tail=80 2>&1 || oc logs $P -n $NS --tail=80 2>&1 || true
+              done
+              oc get events -n $NS --sort-by=.lastTimestamp | grep -i candidate | tail -15 || true
+              exit 1
+            fi
       workspaces:
         - name: source
           workspace: shared-workspace
