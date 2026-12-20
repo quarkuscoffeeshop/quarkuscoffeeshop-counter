@@ -1,0 +1,55 @@
+# テスト専用の counter-candidate。Pipeline が起動し、DAST・E2E を実行して、終わったら消す (ArgoCD の管理外)
+#
+# counter は、本番の Kafka と DB に、つながっている。candidate をそのままつなぐと、
+#   - 同じ Kafka グループなら、実際の注文を、横取りする
+#   - 別のグループなら、注文を、二重に処理する (DB と web-updates に、重複が書かれる)
+# ので、次のように、本番から切り離す。
+#   1. Kafka を読まない (orders-in / orders-up の受信を無効にする)
+#   2. web-updates の送信先を、使い捨てのトピックにする (本番の web の画面に、届かない)
+#   3. DB は、専用のスキーマ droneshop_candidate を使う (Pipeline が作り、終わったら消す。テーブルは Hibernate が作る)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+nameSuffix: -candidate
+labels:
+  - pairs:
+      app: counter-candidate
+    includeSelectors: true
+    includeTemplates: true
+patches:
+  - target: { kind: Deployment, name: counter }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/name
+        value: counter-candidate
+      - op: replace
+        path: /metadata/labels/app.kubernetes.io~1instance
+        value: quarkusdroneshop-counter-candidate
+      - op: replace
+        path: /spec/template/metadata/labels/app.kubernetes.io~1instance
+        value: quarkusdroneshop-counter-candidate
+      # ── 本番から切り離す ──
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: MP_MESSAGING_INCOMING_ORDERS_IN_ENABLED, value: "false" }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: MP_MESSAGING_INCOMING_ORDERS_UP_ENABLED, value: "false" }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: MP_MESSAGING_OUTGOING_WEB_UPDATES_TOPIC, value: web-updates-candidate }
+      # %prod. が付いた設定は、普通の環境変数より優先されるので、_PROD_ の形で、上書きする
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: _PROD_QUARKUS_HIBERNATE_ORM_DATABASE_DEFAULT_SCHEMA, value: droneshop_candidate }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: QUARKUS_HIBERNATE_ORM_SCHEMA_MANAGEMENT_STRATEGY, value: create }
+      # PGSQL_URL の currentSchema は、Pipeline が、candidate 用に差し替える
+  # nameSuffix は、Route の to.name (Service 名) までは、書き換えない
+  - target: { kind: Route, name: counter }
+    patch: |-
+      - op: replace
+        path: /spec/to/name
+        value: counter-candidate

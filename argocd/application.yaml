@@ -1,0 +1,24 @@
+# 本番扱いの counter を、ArgoCD で管理する Application。
+# - 自動 Sync は、設定しない。品質ゲートを通ったときだけ、Pipeline (argocd-release) が、Sync を実行する。
+#   ゲートを通らなかったときは、OutOfSync のまま止まり、人がレポートを見て判断し、画面から Sync する。
+# - イメージの digest (spec.source.kustomize.images) と、注釈は、Pipeline が、実行のたびに更新する。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: quarkusdroneshop-counter
+  namespace: openshift-gitops
+  annotations:
+    quarkusdroneshop.io/quality-gate: "none"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/quarkusdroneshop/quarkusdroneshop-counter.git
+    targetRevision: main
+    path: deploy/base
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: quarkusdroneshop-demo
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true   # すでにある web (oc new-app で作ったもの) を、引き継ぐ
+      - PruneLast=true

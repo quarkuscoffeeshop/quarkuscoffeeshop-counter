@@ -576,6 +576,19 @@ RELEASE_OK    = all(g["ok"] for g in GATES)
 GATES_PASSED  = sum(1 for g in GATES if g["ok"])
 GATES_TOTAL   = len(GATES)
 
+# ArgoCD 連携用: 品質ゲートの結果を、機械が読める形で出力する。
+# release-ok が true のときだけ、Pipeline が自動で Sync する (false のときは、人が判断して Sync する)。
+def _write_release_gate():
+    with open(os.path.join(OUT_DIR, "release-gate.json"), "w", encoding="utf-8") as f:
+        json.dump({
+            "release_ok": bool(RELEASE_OK),
+            "passed": GATES_PASSED,
+            "total": GATES_TOTAL,
+            "failed": [g["label"] for g in GATES if not g["ok"]],
+        }, f, ensure_ascii=False, indent=2)
+
+_write_release_gate()
+
 
 # ── HTML builders ─────────────────────────────────────────────────────────────
 def release_gate_html():
