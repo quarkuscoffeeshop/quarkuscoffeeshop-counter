@@ -19,6 +19,12 @@ spec:
     - name: report-url
       description: Test report URL
       value: $(tasks.pipeline-summary.results.report-url)
+    - name: argocd-url
+      description: ArgoCD の画面の、Application の URL (ゲートが失敗したときは、ここで Sync する)
+      value: $(tasks.argocd-release.results.argocd-url)
+    - name: release-decision
+      description: auto-synced (自動でリリース) / waiting-for-approval (人の承認待ち) / skipped
+      value: $(tasks.argocd-release.results.decision)
   workspaces:
     - name: shared-workspace
     - name: maven-cache
