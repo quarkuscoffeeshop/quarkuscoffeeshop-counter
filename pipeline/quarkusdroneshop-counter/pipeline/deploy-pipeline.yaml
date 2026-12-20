@@ -323,13 +323,43 @@ spec:
               -c "CREATE SCHEMA $SCHEMA AUTHORIZATION droneshopadmin;"
 
             # ── 3. 隔離した counter-candidate を起動する (DAST の対象。Kafka は読まず、DB は専用スキーマ) ──
-            oc delete -k deploy/candidate -n $NS --ignore-not-found=true || true
-            oc apply -k deploy/candidate -n $NS
-            oc set image deployment/counter-candidate counter-candidate=$REPO@$DIGEST -n $NS
+            # イメージ (digest) と DB の接続先は、起動の前に、1 回の apply で渡す。
+            # 起動の後に、oc set image / oc set env を重ねると、Pod が 2 つ同時に起動して、同じスキーマに表を作り合い、失敗する
             PGSQL_URL=$(oc get configmap droneshop-config -n $NS -o jsonpath='{.data.PGSQL_URL}')
             CAND_URL=$(echo "$PGSQL_URL" | sed "s/currentSchema=[^&]*/currentSchema=$SCHEMA/")
             case "$CAND_URL" in *"currentSchema=$SCHEMA"*) ;; *) echo "ERROR: PGSQL_URL に currentSchema が無く、candidate の DB を分けられません"; exit 1;; esac
-            oc set env deployment/counter-candidate PGSQL_URL="$CAND_URL" -n $NS
+            WORK=$(mktemp -d)
+            cp -r deploy $WORK/deploy
+            mkdir -p $WORK/deploy/final
+            cat > $WORK/deploy/final/kustomization.yaml <<EOK
+            apiVersion: kustomize.config.k8s.io/v1beta1
+            kind: Kustomization
+            resources:
+              - ../candidate
+            images:
+              - name: $REPO
+                newName: $REPO
+                digest: $DIGEST
+            patches:
+              - target: { kind: Deployment, name: counter-candidate }
+                patch: |-
+                  apiVersion: apps/v1
+                  kind: Deployment
+                  metadata:
+                    name: counter-candidate
+                  spec:
+                    template:
+                      spec:
+                        containers:
+                          - name: counter-candidate
+                            env:
+                              - name: PGSQL_URL
+                                value: "$CAND_URL"
+                                valueFrom: null
+            EOK
+            oc delete -k deploy/candidate -n $NS --ignore-not-found=true || true
+            oc kustomize $WORK/deploy/final | grep -E "image:|currentSchema" | sed 's/jdbc:[^ ]*currentSchema/...currentSchema/'
+            oc apply -k $WORK/deploy/final -n $NS
             if ! oc rollout status deployment/counter-candidate -n $NS --timeout=600s; then
               # 失敗の原因が、後片付け (finally) で消えてしまうので、先にログと状態を、出力に残す
               echo "================ candidate が起動しません。診断の情報 ================"
