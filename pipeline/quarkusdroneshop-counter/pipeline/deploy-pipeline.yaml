@@ -1,0 +1,381 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: build-and-push-quarkusdroneshop-counter
+  namespace: quarkusdroneshop-cicd
+  labels:
+    app: quarkusdroneshop-counter
+    app.kubernetes.io/instance: quarkusdroneshop-counter
+    app.kubernetes.io/part-of: quarkusdroneshop
+    tekton.dev/pipeline: build-and-push-quarkusdroneshop-counter
+    backstage.io/kubernetes-id: quarkusdroneshop-counter
+spec:
+  params:
+    - default: latest
+      description: Image Tag Value
+      name: IMAGE_TAG
+      type: string
+  results:
+    - name: report-url
+      description: Test report URL
+      value: $(tasks.pipeline-summary.results.report-url)
+  workspaces:
+    - name: shared-workspace
+    - name: maven-cache
+  tasks:
+
+    - name: fetch-repository
+      params:
+        - name: url
+          value: 'https://github.com/quarkusdroneshop/quarkusdroneshop-counter'
+        - name: subdirectory
+          value: ''
+        - name: deleteExisting
+          value: 'true'
+      taskRef:
+        kind: Task
+        name: git-clone
+      workspaces:
+        - name: output
+          workspace: shared-workspace
+
+    - name: semgrep-scan
+      runAfter:
+        - pmd-run
+      taskRef:
+        kind: Task
+        name: semgrep-scan
+      params:
+        - name: RULES
+          value: "p/java,p/owasp-top-ten,p/secrets"
+        - name: FAIL_ON_FINDINGS
+          value: "false"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: gitleaks-scan
+      onError: continue
+      runAfter:
+        - semgrep-scan
+      taskRef:
+        kind: Task
+        name: gitleaks-scan
+      params:
+        - name: REPORT_FORMAT
+          value: "json"
+        - name: REPORT_PATH
+          value: "target/gitleaks-report.json"
+        - name: EXIT_CODE
+          value: "0"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: trivy-scan
+      onError: continue
+      runAfter:
+        - gitleaks-scan
+      taskRef:
+        kind: Task
+        name: trivy-scan
+      params:
+        - name: SCANNERS
+          value: "vuln,secret"
+        - name: EXIT_CODE
+          value: "0"
+        - name: OUTPUT_FILE
+          value: "target/trivy.txt"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: checkstyle-run
+      onError: continue
+      runAfter:
+        # maven-unit-test が `clean` で target/ を消すため、その後に実行する
+        # (並列だと checkstyle-result.xml が消え、レポートが「スキップ」になる)
+        - maven-unit-test
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "checkstyle:check -Dcheckstyle.failsOnError=false"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: pmd-run
+      onError: continue
+      runAfter:
+        - checkstyle-run
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "pmd:pmd -Dpmd.failOnViolation=false"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: maven-unit-test
+      runAfter:
+        - fetch-repository
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "clean verify -DskipITs -Dtest=!ArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: maven-arch-test
+      onError: continue
+      runAfter:
+        - maven-unit-test
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "failsafe:integration-test failsafe:verify -Dit.test=ArchitectureTest -Dsurefire.skip=true"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: spotbugs-run
+      onError: continue
+      runAfter:
+        - trivy-scan
+        - maven-arch-test
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "spotbugs:spotbugs"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: maven-e2e-test
+      onError: continue
+      runAfter:
+        - maven-arch-test
+      taskRef:
+        kind: Task
+        name: maven-playwright
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "test-compile failsafe:integration-test failsafe:verify -Dsurefire.skip=true"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: wapiti-scan
+      onError: continue
+      runAfter:
+        - push-oc-apps
+      taskRef:
+        kind: Task
+        name: wapiti-scan
+      params:
+        - name: APP_NAME
+          value: "counter"
+        - name: NAMESPACE
+          value: "quarkusdroneshop-demo"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: generate-report
+      onError: continue
+      runAfter:
+        - wapiti-scan
+        - spotbugs-run
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "exec:exec@generate-report"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: print-csv-table
+      onError: continue
+      runAfter:
+        - generate-report
+      taskRef:
+        kind: Task
+        name: print-csv-table
+      params:
+        - name: TITLE
+          value: "counter テスト結果サマリー"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: publish-test-report
+      runAfter:
+        - print-csv-table
+      taskRef:
+        kind: Task
+        name: publish-test-report
+      params:
+        - name: APP_NAME
+          value: counter
+        - name: CONTEXT_DIR
+          value: .
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: pipeline-summary
+      runAfter:
+        - publish-test-report
+      taskRef:
+        kind: Task
+        name: pipeline-summary
+      params:
+        - name: APP_NAME
+          value: counter
+        - name: TEST_TOTAL
+          value: $(tasks.print-csv-table.results.total-tests)
+        - name: TEST_PASSED
+          value: $(tasks.print-csv-table.results.passed)
+        - name: TEST_FAILURES
+          value: $(tasks.print-csv-table.results.failures)
+        - name: TEST_ERRORS
+          value: $(tasks.print-csv-table.results.errors)
+        - name: SEMGREP_HIGH
+          value: $(tasks.semgrep-scan.results.high)
+        - name: SEMGREP_MEDIUM
+          value: $(tasks.semgrep-scan.results.medium)
+        - name: SEMGREP_LOW
+          value: $(tasks.semgrep-scan.results.low)
+        - name: SEMGREP_TOTAL
+          value: $(tasks.semgrep-scan.results.total)
+        - name: REPORT_URL
+          value: $(tasks.publish-test-report.results.report-url)
+
+    - name: push-oc-apps
+      runAfter:
+        - maven-e2e-test
+      taskRef:
+        name: push-app-task
+      params:
+        - name: SCRIPT
+          value: |
+            #!/bin/bash
+            set -e
+
+            APP=counter
+            oc delete all -l app=$APP -n quarkusdroneshop-demo || true
+            oc delete bc/$APP -n quarkusdroneshop-demo || true
+
+            # ── env を先読みしてから new-app（余分なロールアウトを防ぐ）──────
+            PGSQL_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.PGSQL_URL}')
+            PGSQL_USER=$(oc get secret droneshopdb-pguser-droneshopadmin -n quarkusdroneshop-demo -o=jsonpath='{.data.user}' | base64 --decode)
+            PGSQL_PASS=$(oc get secret droneshopdb-pguser-droneshopadmin -n quarkusdroneshop-demo -o=jsonpath='{.data.password}' | base64 --decode)
+            KAFKA_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.KAFKA_BOOTSTRAP_URLS}')
+            QUARKUS_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUS_LOG_LEVEL}')
+            QUARKUSDRONESHOP_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUSDRONESHOP_LOG_LEVEL}')
+            APICURIO_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.APICURIO_REGISTRY_URL}')
+
+            oc new-build --binary --name=$APP --image=registry.access.redhat.com/ubi10/openjdk-25:1.24 -n quarkusdroneshop-demo
+            oc patch bc/$APP -n quarkusdroneshop-demo --type=json -p '[{"op":"replace","path":"/spec/strategy/sourceStrategy/from","value":{"kind":"DockerImage","name":"registry.access.redhat.com/ubi10/openjdk-25:1.24"}}]'
+            oc start-build $APP --from-dir=target/quarkus-app/ --follow -n quarkusdroneshop-demo
+            oc new-app $APP --name=$APP --allow-missing-images -n quarkusdroneshop-demo
+
+            # ── トポロジー用のラベル (Deployment と Pod のテンプレートの両方。Pod に無いと、トポロジーが Pod を見つけられない) ──
+            oc label deployment/$APP -n quarkusdroneshop-demo \
+              app.kubernetes.io/instance=quarkusdroneshop-$APP app.kubernetes.io/part-of=quarkusdroneshop \
+              app.kubernetes.io/name=$APP --overwrite
+            oc patch deployment/$APP -n quarkusdroneshop-demo --type=merge -p \
+              '{"spec":{"template":{"metadata":{"labels":{"app.kubernetes.io/instance":"quarkusdroneshop-'$APP'","app.kubernetes.io/part-of":"quarkusdroneshop","app.kubernetes.io/name":"'$APP'"}}}}}'
+
+            # ── すべての env を 1 コマンドでセット（deployment名は new-app が生成する "$APP"）──
+            oc set env deployment/$APP \
+              JAVA_OPTS_APPEND="-Dquarkus.profile=prod" \
+              PGSQL_URL="$PGSQL_URL" \
+              PGSQL_USER="$PGSQL_USER" \
+              PGSQL_PASS="$PGSQL_PASS" \
+              KAFKA_BOOTSTRAP_URLS="$KAFKA_URL" \
+              QUARKUS_LOG_LEVEL="$QUARKUS_LOG_LEVEL" \
+              QUARKUSDRONESHOP_LOG_LEVEL="$QUARKUSDRONESHOP_LOG_LEVEL" \
+              APICURIO_REGISTRY_URL="$APICURIO_REGISTRY_URL" \
+              -n quarkusdroneshop-demo
+
+            # ── liveness/readiness プローブ設定 ────────────────────
+            oc set probe deployment/$APP --liveness --get-url=http://:8080/q/health/live --initial-delay-seconds=15 --period-seconds=15 -n quarkusdroneshop-demo
+            oc set probe deployment/$APP --readiness --get-url=http://:8080/q/health/ready --initial-delay-seconds=10 --period-seconds=10 -n quarkusdroneshop-demo
+
+            # Expose Route for /q/health checks from other clusters
+            oc expose svc/$APP -n quarkusdroneshop-demo || true
+            oc patch route $APP -n quarkusdroneshop-demo --type=merge -p '{"spec":{"tls":{"termination":"edge","insecureEdgeTerminationPolicy":"Redirect"}}}' || true
+            # HTTP は HTTPS へ転送する (DAST: HTTPS リダイレクトなし)。ルーターが付ける Cookie (Secure なし) を止める。DAST の Cookie 指摘への対応
+            oc annotate route $APP -n quarkusdroneshop-demo haproxy.router.openshift.io/disable_cookies=true --overwrite || true
+            # HSTS ヘッダーをルーターに付けさせる。DAST の HSTS 指摘への対応 (1 年、サブドメインを含む)
+            oc annotate route $APP -n quarkusdroneshop-demo 'haproxy.router.openshift.io/hsts_header=max-age=31536000;includeSubDomains' --overwrite || true
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+---
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: build-and-push-quarkusdroneshop-counter
+  namespace: quarkusdroneshop-cicd
+  labels:
+    app: quarkusdroneshop-counter
+    app.kubernetes.io/instance: quarkusdroneshop-counter
+    app.kubernetes.io/part-of: quarkusdroneshop
+    tekton.dev/pipeline: build-and-push-quarkusdroneshop-counter
+    backstage.io/kubernetes-id: quarkusdroneshop-counter
+spec:
+  pipelineRef:
+    name: build-and-push-quarkusdroneshop-counter
+  params:
+    - name: IMAGE_TAG
+      value: latest
+  workspaces:
+    - name: shared-workspace
+      persistentVolumeClaim:
+        claimName: quarkusdroneshop-counter-shared-workspace-pvc
+    - name: maven-cache
+      persistentVolumeClaim:
+        claimName: maven-cache-pvc
