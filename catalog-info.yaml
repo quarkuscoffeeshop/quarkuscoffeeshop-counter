@@ -13,7 +13,8 @@ metadata:
     backstage.io/kubernetes-id: quarkusdroneshop-counter
     backstage.io/kubernetes-cluster: a-cluster
     backstage.io/kubernetes-label-selector: app.kubernetes.io/instance=quarkusdroneshop-counter
-    argocd/app-selector: app.kubernetes.io/instance=quarkusdroneshop-counter
+    argocd/app-name: quarkusdroneshop-counter
+    argocd/instance-name: a-cluster
     tekton.dev/cicd: "true"
     tekton.dev/type: pipeline
     tektonci.io/pipeline: build-and-push-quarkusdroneshop-counter
