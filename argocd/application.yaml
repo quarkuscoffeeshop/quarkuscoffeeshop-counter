@@ -9,6 +9,7 @@ metadata:
   namespace: openshift-gitops
   annotations:
     quarkusdroneshop.io/quality-gate: "none"
+    argocd.argoproj.io/compare-options: ServerSideDiff=false   # OpenShift の Route を、サーバー側の差分で解決できず、Unknown になるため
 spec:
   project: default
   source:
