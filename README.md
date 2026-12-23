@@ -11,21 +11,21 @@ Quarkus ベースの注文調整マイクロサービス。Web サービスか�
 quarkusdroneshop-web
     │  orders-in ──▶
     ▼
-quarkusdroneshop-counter ──▶ qdca10-in ──▶ quarkusdroneshop-qdca10
-                         ──▶ qdca10pro-in ──▶ quarkusdroneshop-qdca10pro
-                         ◀── orders-up (shop-bsite.orders-up in prod)
+quarkusdroneshop-counter        (orders-in を DB に記録)
                          ──▶ web-updates ──▶ quarkusdroneshop-web
+                         ◀── orders-up  (= dataproduct-order-events。製造完了のイベント)
                     ──PostgreSQL──▶ droneshopdb
+
+QDCA10 / QDCA10pro への新規注文の通知 (旧 `qdca10-in` / `qdca10pro-in`) は廃止した。
+OrderEvents (`orders-in` を読む Flink ジョブ) が `ORDER_PLACED` として再発行し、製造側 (qdca10 / qdca10pro) はそれを購読する。
 ```
 
 ## Kafka トピック
 
 | チャネル | dev トピック | prod トピック | 方向 |
 |---|---|---|---|
-| orders-in | `orders-in` | `orders-in` | 受信 |
-| orders-up | `orders-up` | `shop-bsite.orders-up` | 受信 |
-| qdca10 | `qdca10-in` | `qdca10-in` | 送信 |
-| qdca10pro | `qdca10pro-in` | `qdca10pro-in` | 送信 |
+| orders-in | `orders-in` | `orders-in` | 受信 (注文の正本は counter。データプロダクト経由にしない) |
+| orders-up | `dataproduct-order-events` | `dataproduct-order-events` (Avro、Apicurio) | 受信 |
 | web-updates | `web-updates` | `web-updates` | 送信 |
 
 ## ローカル開発
@@ -44,9 +44,7 @@ cd ../quarkusdroneshop-counter
 ```shell
 kafka-console-consumer --bootstrap-server localhost:9092 --topic orders-in --from-beginning
 kafka-console-consumer --bootstrap-server localhost:9092 --topic web-updates --from-beginning
-kafka-console-consumer --bootstrap-server localhost:9092 --topic qdca10-in --from-beginning
-kafka-console-consumer --bootstrap-server localhost:9092 --topic qdca10pro-in --from-beginning
-kafka-console-consumer --bootstrap-server localhost:9092 --topic orders-up --from-beginning
+kafka-console-consumer --bootstrap-server localhost:9092 --topic dataproduct-order-events --from-beginning
 ```
 
 ## 環境変数 (本番)
@@ -54,6 +52,7 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic orders-up --fro
 | 変数名 | 説明 |
 |---|---|
 | `KAFKA_BOOTSTRAP_URLS` | Kafka ブローカー URL |
+| `APICURIO_REGISTRY_URL` | Apicurio Registry の URL (`dataproduct-order-events` の Avro 読み取りに必要。未設定・空だと再起動を繰り返すことがある) |
 | `POSTGRESQL_JDBC_URL` | PostgreSQL JDBC URL |
 | `POSTGRESQL_USER` | DB ユーザー名 |
 | `POSTGRESQL_PASSWORD` | DB パスワード |
