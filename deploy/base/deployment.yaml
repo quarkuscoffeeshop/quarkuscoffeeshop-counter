@@ -28,6 +28,9 @@ spec:
             - containerPort: 8080
               protocol: TCP
           env:
+            # 工場連携は、ConfigMap で有効にする (quarkusdroneshop-ansible の script/factory-demo.sh enable)
+            - name: DRONESHOP_FACTORY_ENABLED
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: DRONESHOP_FACTORY_ENABLED, optional: true } }
             - name: JAVA_OPTS_APPEND
               value: "-Dquarkus.profile=prod"
             # 以下は、ConfigMap droneshop-config と、Secret (PostgresCluster が作る) から読む
