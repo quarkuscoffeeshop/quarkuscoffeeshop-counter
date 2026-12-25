@@ -1,0 +1,446 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: build-and-push-quarkusdroneshop-counter
+  namespace: quarkusdroneshop-cicd
+  labels:
+    app: quarkusdroneshop-counter
+    app.kubernetes.io/instance: quarkusdroneshop-counter
+    app.kubernetes.io/part-of: quarkusdroneshop
+    tekton.dev/pipeline: build-and-push-quarkusdroneshop-counter
+    backstage.io/kubernetes-id: quarkusdroneshop-counter
+spec:
+  params:
+    - default: latest
+      description: Image Tag Value
+      name: IMAGE_TAG
+      type: string
+  results:
+    - name: report-url
+      description: Test report URL
+      value: $(tasks.pipeline-summary.results.report-url)
+    - name: argocd-url
+      description: ArgoCD の画面の、Application の URL (ゲートが失敗したときは、ここで Sync する)
+      value: $(tasks.argocd-release.results.argocd-url)
+    - name: release-decision
+      description: auto-synced (自動でリリース) / waiting-for-approval (人の承認待ち) / skipped
+      value: $(tasks.argocd-release.results.decision)
+  workspaces:
+    - name: shared-workspace
+    - name: maven-cache
+  tasks:
+
+    - name: fetch-repository
+      params:
+        - name: url
+          value: 'https://github.com/quarkusdroneshop/quarkusdroneshop-counter'
+        - name: subdirectory
+          value: ''
+        - name: deleteExisting
+          value: 'true'
+      taskRef:
+        kind: Task
+        name: git-clone
+      workspaces:
+        - name: output
+          workspace: shared-workspace
+
+    - name: semgrep-scan
+      runAfter:
+        - pmd-run
+      taskRef:
+        kind: Task
+        name: semgrep-scan
+      params:
+        - name: RULES
+          value: "p/java,p/owasp-top-ten,p/secrets"
+        - name: FAIL_ON_FINDINGS
+          value: "false"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: gitleaks-scan
+      onError: continue
+      runAfter:
+        - semgrep-scan
+      taskRef:
+        kind: Task
+        name: gitleaks-scan
+      params:
+        - name: REPORT_FORMAT
+          value: "json"
+        - name: REPORT_PATH
+          value: "target/gitleaks-report.json"
+        - name: EXIT_CODE
+          value: "0"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: trivy-scan
+      onError: continue
+      runAfter:
+        - gitleaks-scan
+      taskRef:
+        kind: Task
+        name: trivy-scan
+      params:
+        - name: SCANNERS
+          value: "vuln,secret"
+        - name: EXIT_CODE
+          value: "0"
+        - name: OUTPUT_FILE
+          value: "target/trivy.txt"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: checkstyle-run
+      onError: continue
+      runAfter:
+        # maven-unit-test が `clean` で target/ を消すため、その後に実行する
+        # (並列だと checkstyle-result.xml が消え、レポートが「スキップ」になる)
+        - maven-unit-test
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "checkstyle:check -Dcheckstyle.failsOnError=false"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: pmd-run
+      onError: continue
+      runAfter:
+        - checkstyle-run
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "pmd:pmd -Dpmd.failOnViolation=false"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: maven-unit-test
+      runAfter:
+        - fetch-repository
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "clean verify -DskipITs -Dtest=!ArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: maven-arch-test
+      onError: continue
+      runAfter:
+        - maven-unit-test
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "failsafe:integration-test failsafe:verify -Dit.test=ArchitectureTest -Dsurefire.skip=true"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: spotbugs-run
+      onError: continue
+      runAfter:
+        - trivy-scan
+        - maven-arch-test
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "spotbugs:spotbugs"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: maven-e2e-test
+      onError: continue
+      runAfter:
+        - maven-arch-test
+      taskRef:
+        kind: Task
+        name: maven-playwright
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "test-compile failsafe:integration-test failsafe:verify -Dsurefire.skip=true"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: wapiti-scan
+      onError: continue
+      runAfter:
+        - push-oc-apps
+      taskRef:
+        kind: Task
+        name: wapiti-scan
+      params:
+        - name: APP_NAME
+          value: "counter-candidate"
+        - name: NAMESPACE
+          value: "quarkusdroneshop-demo"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: generate-report
+      onError: continue
+      runAfter:
+        - wapiti-scan
+        - spotbugs-run
+      taskRef:
+        kind: Task
+        name: maven-no-settings21
+      params:
+        - name: CONTEXT_DIR
+          value: .
+        - name: GOALS
+          value: "exec:exec@generate-report"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven-cache
+          workspace: maven-cache
+
+    - name: print-csv-table
+      onError: continue
+      runAfter:
+        - generate-report
+      taskRef:
+        kind: Task
+        name: print-csv-table
+      params:
+        - name: TITLE
+          value: "counter テスト結果サマリー"
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: publish-test-report
+      runAfter:
+        - print-csv-table
+      taskRef:
+        kind: Task
+        name: publish-test-report
+      params:
+        - name: APP_NAME
+          value: counter
+        - name: CONTEXT_DIR
+          value: .
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+    - name: pipeline-summary
+      runAfter:
+        - publish-test-report
+      taskRef:
+        kind: Task
+        name: pipeline-summary
+      params:
+        - name: APP_NAME
+          value: counter
+        - name: TEST_TOTAL
+          value: $(tasks.print-csv-table.results.total-tests)
+        - name: TEST_PASSED
+          value: $(tasks.print-csv-table.results.passed)
+        - name: TEST_FAILURES
+          value: $(tasks.print-csv-table.results.failures)
+        - name: TEST_ERRORS
+          value: $(tasks.print-csv-table.results.errors)
+        - name: SEMGREP_HIGH
+          value: $(tasks.semgrep-scan.results.high)
+        - name: SEMGREP_MEDIUM
+          value: $(tasks.semgrep-scan.results.medium)
+        - name: SEMGREP_LOW
+          value: $(tasks.semgrep-scan.results.low)
+        - name: SEMGREP_TOTAL
+          value: $(tasks.semgrep-scan.results.total)
+        - name: REPORT_URL
+          value: $(tasks.publish-test-report.results.report-url)
+
+    - name: push-oc-apps
+      runAfter:
+        - maven-e2e-test
+      taskRef:
+        name: push-app-task
+      params:
+        - name: SCRIPT
+          value: |
+            #!/bin/bash
+            set -e
+
+            NS=quarkusdroneshop-demo
+            REPO=image-registry.openshift-image-registry.svc:5000/$NS/counter
+            SCHEMA=droneshop_candidate   # candidate 専用の DB スキーマ。本番の droneshop には、絶対に触れない
+
+            # ── 1. イメージを作る。本番扱いの counter (ArgoCD が管理) と、その ImageStream は、消さない ──
+            oc delete bc/counter -n $NS || true
+            oc new-build --binary --name=counter --image=registry.access.redhat.com/ubi10/openjdk-25:1.24 -n $NS || true
+            oc patch bc/counter -n $NS --type=json -p '[{"op":"replace","path":"/spec/strategy/sourceStrategy/from","value":{"kind":"DockerImage","name":"registry.access.redhat.com/ubi10/openjdk-25:1.24"}}]'
+            oc start-build counter --from-dir=target/quarkus-app/ --follow -n $NS
+            DIGEST=$(oc get istag counter:latest -n $NS -o jsonpath='{.image.metadata.name}')
+            echo "ビルドしたイメージ: $REPO@$DIGEST"
+
+            # ── 2. candidate 専用の DB スキーマを、作り直す (空の状態から。テーブルは、counter が作る) ──
+            PGPOD=$(oc get pod -n $NS -l postgres-operator.crunchydata.com/cluster=droneshopdb,postgres-operator.crunchydata.com/role=master -o jsonpath='{.items[0].metadata.name}')
+            echo "DB Pod: $PGPOD"
+            oc exec -n $NS $PGPOD -c database -- psql -U postgres -d droneshopdb -v ON_ERROR_STOP=1 \
+              -c "DROP SCHEMA IF EXISTS $SCHEMA CASCADE;" \
+              -c "CREATE SCHEMA $SCHEMA AUTHORIZATION droneshopadmin;"
+
+            # ── 3. 隔離した counter-candidate を起動する (DAST の対象。Kafka は読まず、DB は専用スキーマ) ──
+            # イメージ (digest) と DB の接続先は、起動の前に、1 回の apply で渡す。
+            # 起動の後に、oc set image / oc set env を重ねると、Pod が 2 つ同時に起動して、同じスキーマに表を作り合い、失敗する
+            PGSQL_URL=$(oc get configmap droneshop-config -n $NS -o jsonpath='{.data.PGSQL_URL}')
+            CAND_URL=$(echo "$PGSQL_URL" | sed "s/currentSchema=[^&]*/currentSchema=$SCHEMA/")
+            case "$CAND_URL" in *"currentSchema=$SCHEMA"*) ;; *) echo "ERROR: PGSQL_URL に currentSchema が無く、candidate の DB を分けられません"; exit 1;; esac
+            WORK=$(mktemp -d)
+            cp -r deploy $WORK/deploy
+            mkdir -p $WORK/deploy/final
+            cat > $WORK/deploy/final/kustomization.yaml <<EOK
+            apiVersion: kustomize.config.k8s.io/v1beta1
+            kind: Kustomization
+            resources:
+              - ../candidate
+            images:
+              - name: $REPO
+                newName: $REPO
+                digest: $DIGEST
+            patches:
+              - target: { kind: Deployment, name: counter-candidate }
+                patch: |-
+                  apiVersion: apps/v1
+                  kind: Deployment
+                  metadata:
+                    name: counter-candidate
+                  spec:
+                    template:
+                      spec:
+                        containers:
+                          - name: counter-candidate
+                            env:
+                              - name: PGSQL_URL
+                                value: "$CAND_URL"
+                                valueFrom: null
+            EOK
+            oc delete -k deploy/candidate -n $NS --ignore-not-found=true || true
+            oc kustomize $WORK/deploy/final | grep -E "image:|currentSchema" | sed 's/jdbc:[^ ]*currentSchema/...currentSchema/'
+            oc apply -k $WORK/deploy/final -n $NS
+            if ! oc rollout status deployment/counter-candidate -n $NS --timeout=600s; then
+              # 失敗の原因が、後片付け (finally) で消えてしまうので、先にログと状態を、出力に残す
+              echo "================ candidate が起動しません。診断の情報 ================"
+              oc get pods -n $NS -l app=counter-candidate -o wide || true
+              for P in $(oc get pods -n $NS -l app=counter-candidate -o name | head -3); do
+                echo "--- $P の状態"
+                oc get $P -n $NS -o jsonpath='{range .status.containerStatuses[*]}{.state}{" last="}{.lastState}{"\n"}{end}' || true
+                echo "--- $P の前回のログ (末尾 80 行)"
+                oc logs $P -n $NS --previous --tail=80 2>&1 || oc logs $P -n $NS --tail=80 2>&1 || true
+              done
+              oc get events -n $NS --sort-by=.lastTimestamp | grep -i candidate | tail -15 || true
+              exit 1
+            fi
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+    # 品質ゲートを通ったときだけ、自動で Sync する。通らないときは、OutOfSync のまま止め、人が ArgoCD で Sync する
+    - name: argocd-release
+      runAfter:
+        - pipeline-summary
+      taskRef:
+        kind: Task
+        name: argocd-release
+      params:
+        - name: APP_NAME
+          value: counter
+        - name: NAMESPACE
+          value: quarkusdroneshop-demo
+        - name: APPLICATION
+          value: quarkusdroneshop-counter
+        - name: REPORT_URL
+          value: $(tasks.pipeline-summary.results.report-url)
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
+  finally:
+    # テスト専用の counter-candidate と、その DB スキーマは、成功・失敗に関わらず、最後に必ず消す
+    - name: cleanup-candidate
+      taskRef:
+        kind: Task
+        name: push-app-task
+      params:
+        - name: SCRIPT
+          value: |
+            #!/bin/bash
+            NS=quarkusdroneshop-demo
+            oc delete -k deploy/candidate -n $NS --ignore-not-found=true || true
+            PGPOD=$(oc get pod -n $NS -l postgres-operator.crunchydata.com/cluster=droneshopdb,postgres-operator.crunchydata.com/role=master -o jsonpath='{.items[0].metadata.name}')
+            [ -n "$PGPOD" ] && oc exec -n $NS $PGPOD -c database -- psql -U postgres -d droneshopdb -c "DROP SCHEMA IF EXISTS droneshop_candidate CASCADE;" || true
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+---
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: build-and-push-quarkusdroneshop-counter
+  namespace: quarkusdroneshop-cicd
+  labels:
+    app: quarkusdroneshop-counter
+    app.kubernetes.io/instance: quarkusdroneshop-counter
+    app.kubernetes.io/part-of: quarkusdroneshop
+    tekton.dev/pipeline: build-and-push-quarkusdroneshop-counter
+    backstage.io/kubernetes-id: quarkusdroneshop-counter
+spec:
+  pipelineRef:
+    name: build-and-push-quarkusdroneshop-counter
+  params:
+    - name: IMAGE_TAG
+      value: latest
+  workspaces:
+    - name: shared-workspace
+      persistentVolumeClaim:
+        claimName: quarkusdroneshop-counter-shared-workspace-pvc
+    - name: maven-cache
+      persistentVolumeClaim:
+        claimName: maven-cache-pvc

@@ -1,0 +1,35 @@
+/* TechDocs を GitHub の Markdown の見た目に寄せる (見出しの階層を、大きさと下線で区別する)。
+   ライト/ダークの両方で読めるよう、色は、テーマの色を引き継ぎ、線と背景は半透明にする。 */
+.md-typeset {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, Helvetica, Arial, sans-serif;
+  font-size: 16px !important;
+  line-height: 1.6 !important;
+  word-wrap: break-word;
+}
+.md-typeset h1, .md-typeset h2, .md-typeset h3,
+.md-typeset h4, .md-typeset h5, .md-typeset h6 {
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  margin: 24px 0 16px !important;
+  color: inherit !important;
+  letter-spacing: 0 !important;
+}
+.md-typeset h1 { font-size: 2em !important; padding-bottom: .3em; border-bottom: 1px solid rgba(128, 128, 128, .4); }
+.md-typeset h2 { font-size: 1.5em !important; padding-bottom: .3em; border-bottom: 1px solid rgba(128, 128, 128, .4); }
+.md-typeset h3 { font-size: 1.25em !important; }
+.md-typeset h4 { font-size: 1em !important; }
+.md-typeset h5 { font-size: .875em !important; }
+.md-typeset h6 { font-size: .85em !important; opacity: .7; }
+.md-typeset p, .md-typeset ul, .md-typeset ol, .md-typeset blockquote, .md-typeset table, .md-typeset pre { margin-top: 0; margin-bottom: 16px; }
+.md-typeset a { text-decoration: none; }
+.md-typeset a:hover { text-decoration: underline; }
+.md-typeset hr { height: .25em; padding: 0; margin: 24px 0; background-color: rgba(128, 128, 128, .3); border: 0; }
+.md-typeset blockquote { padding: 0 1em; border-left: .25em solid rgba(128, 128, 128, .5); opacity: .85; }
+.md-typeset code { padding: .2em .4em; font-size: 85%; background: rgba(128, 128, 128, .2); border-radius: 6px; }
+.md-typeset pre { padding: 16px; overflow: auto; font-size: 85%; line-height: 1.45; background: rgba(128, 128, 128, .12); border-radius: 6px; }
+.md-typeset pre code { padding: 0; background: transparent; font-size: 100%; }
+.md-typeset table:not([class]) { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; font-size: 1em; box-shadow: none; }
+.md-typeset table:not([class]) th, .md-typeset table:not([class]) td { padding: 6px 13px; border: 1px solid rgba(128, 128, 128, .4); }
+.md-typeset table:not([class]) th { font-weight: 600; background: rgba(128, 128, 128, .12); }
+.md-typeset table:not([class]) tr:nth-child(2n) td { background: rgba(128, 128, 128, .08); }
+.md-typeset li + li { margin-top: .25em; }

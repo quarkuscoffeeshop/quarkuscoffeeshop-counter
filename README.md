@@ -1,88 +1,101 @@
-# Docs
-Please see the Github Pages Site for complete documentation: [quarkuscoffeeshop.github.io](https://quarkuscoffeeshop.github.io)
+# quarkusdroneshop-counter
 
-# About 
+Quarkus ベースの注文調整マイクロサービス。Web サービスから受け取った注文を PostgreSQL に記録し、QDCA10・QDCA10Pro の各ドリンク製造マイクロサービスへルーティングします。製造完了イベントを受け取り、Web サービスへ結果を通知します。
 
-This repos contains the Quarkus Coffeeshop Counter Microservice.  The Counter microservice coordinates events in the system.  It receives orders from the Web microservice from a Kakfa topic, records the orders in a database, sends messages to the Barista and Kitchen microservices, listens for updates from the Barista and Kitchen microservices, and updates the Web microservice.
+- **バージョン**: 5.2.1
+- **Quarkus**: 3.36.3
 
-This project uses Quarkus, the Supersonic Subatomic Java Framework.  If you want to learn more about Quarkus, please visit its website: https://quarkus.io/ .
+## アーキテクチャ
 
-## Requirements
+```
+quarkusdroneshop-web
+    │  orders-in ──▶
+    ▼
+quarkusdroneshop-counter        (orders-in を DB に記録)
+                         ──▶ web-updates ──▶ quarkusdroneshop-web
+                         ◀── orders-up  (= dataproduct-order-events。製造完了のイベント)
+                    ──PostgreSQL──▶ droneshopdb
 
-*Java* 
-This one should be obvious.  We like [AdoptOpenJDK](https://adoptopenjdk.net/)  
-
-BTW, if you want to manage multiple JDK's [SDKMan](https://sdkman.io/) is a great tool 
-
-*Docker and Docker Compose*
-You can install PostgreSQL and Kafka locally, but we have a docker-compose.yaml file that will do everything for you
-
-## Working Locally
-Grab the supporting files
-
-### Supporting infrastructure
-
-Clone the quarkuscoffeeshop-support project (in another directory)
-
-```shell
-git clone https://github.com/quarkuscoffeeshop/quarkuscoffeeshop-support.git
+QDCA10 / QDCA10pro への新規注文の通知 (旧 `qdca10-in` / `qdca10pro-in`) は廃止した。
+OrderEvents (`orders-in` を読む Flink ジョブ) が `ORDER_PLACED` として再発行し、製造側 (qdca10 / qdca10pro) はそれを購読する。
 ```
 
-From inside the quarkuscoffeeshop-support project (on MacOS or Linux) run:
+## Kafka トピック
+
+| チャネル | dev トピック | prod トピック | 方向 |
+|---|---|---|---|
+| orders-in | `orders-in` | `orders-in` | 受信 (注文の正本は counter。データプロダクト経由にしない) |
+| orders-up | `dataproduct-order-events` | `dataproduct-order-events` (Avro、Apicurio) | 受信 |
+| web-updates | `web-updates` | `web-updates` | 送信 |
+
+## ローカル開発
 
 ```shell
-docker-compose up
-```
+git clone https://github.com/quarkusdroneshop/quarkusdroneshop-support.git
+cd quarkusdroneshop-support
+docker compose up
 
-This will start PostgreSQL, PGAdmin, Kafka and Zookeeper
-
-### Counter microservice
-
-From the quarkuscoffeeshop-counter directory you can start the counter microservice with:
-
-```shell
+cd ../quarkusdroneshop-counter
 ./mvnw clean compile quarkus:dev
 ```
 
-### Kafka Consumers and Producers
+## Kafka トピック確認
 
-If you want to monitor the Kafka topics and have Kafka's command line tools installed you can watch the topics with:
-
-```shell script
-kafka-console-consumer --bootstrap-server localhost:9092 --topic orders --from-beginning
+```shell
+kafka-console-consumer --bootstrap-server localhost:9092 --topic orders-in --from-beginning
 kafka-console-consumer --bootstrap-server localhost:9092 --topic web-updates --from-beginning
-kafka-console-consumer --bootstrap-server localhost:9092 --topic barista-in --from-beginning
-kafka-console-consumer --bootstrap-server localhost:9092 --topic kitchen-in --from-beginning
-kafka-console-consumer --bootstrap-server localhost:9092 --topic orders-up --from-beginning
+kafka-console-consumer --bootstrap-server localhost:9092 --topic dataproduct-order-events --from-beginning
 ```
 
-Orders can be sent directly to the topics with:
+## 環境変数 (本番)
 
-```shell script
-kafka-console-producer --broker-list localhost:9092 --topic <<TOPIC_NAME>>
-```
+| 変数名 | 説明 |
+|---|---|
+| `KAFKA_BOOTSTRAP_URLS` | Kafka ブローカー URL |
+| `APICURIO_REGISTRY_URL` | Apicurio Registry の URL (`dataproduct-order-events` の Avro 読み取りに必要。未設定・空だと再起動を繰り返すことがある) |
+| `POSTGRESQL_JDBC_URL` | PostgreSQL JDBC URL |
+| `POSTGRESQL_USER` | DB ユーザー名 |
+| `POSTGRESQL_PASSWORD` | DB パスワード |
 
-## Packaging and publishing the application to a repository
+## パッケージング
 
 ```shell
+# ネイティブビルド
 ./mvnw clean package -Pnative -Dquarkus.native.container-build=true
+
+# Docker イメージ作成
+docker build -f src/main/docker/Dockerfile.native -t <REGISTRY>/quarkusdroneshop-counter .
+
+# 実行
+docker run -i --network="host" \
+  -e KAFKA_BOOTSTRAP_URLS=localhost:9092 \
+  -e POSTGRESQL_JDBC_URL="jdbc:postgresql://localhost:5432/droneshopdb?currentSchema=droneshop" \
+  -e POSTGRESQL_USER=droneshopuser \
+  -e POSTGRESQL_PASSWORD=redhat-21 \
+  <REGISTRY>/quarkusdroneshop-counter:latest
 ```
 
-```shell
-docker build -f src/main/docker/Dockerfile.native -t <<DOCKER_HUB_ID>>/quarkuscoffeeshop-counter .
-```
-```shell
-export KAFKA_BOOTSTRAP_URLS=localhost:9092 \
-PGSQL_URL="jdbc:postgresql://localhost:5432/coffeeshopdb?currentSchema=coffeeshop" \
-PGSQL_USER="coffeeshopuser" \
-PGSQL_PASS="redhat-21"
-```
+## 参考
 
-```shell
-docker run -i --network="host" -e PGSQL_URL=${PGSQL_URL} -e PGSQL_USER=${PGSQL_USER} -e PGSQL_PASS=${PGSQL_PASS} e KAFKA_BOOTSTRAP_URLS=${KAFKA_BOOTSTRAP_URLS} <<DOCKER_HUB_ID>>/quarkuscoffeeshop-counter:latest
-```
+- [Quarkus](https://quarkus.io/)
+- [quarkusdroneshop.github.io](https://quarkusdroneshop.github.io)
 
-```shell
-docker images -a | grep counter
-docker tag <<RESULT>> <<DOCKER_HUB_ID>>/quarkuscoffeeshop-counter:<<VERSION>>
-```
+## 工場連携 (生産管理との接続と注文追跡)
+
+環境変数 `DRONESHOP_FACTORY_ENABLED=true` で有効になります。既定は無効で、今までと同じ動きです。
+
+| 向き | トピック |
+| --- | --- |
+| 受信 | `cmd-production-order-reply`、`dataproduct-production-plan`、`dataproduct-process-progress`、`dataproduct-production-result` (それぞれ `.dlq` に退避) |
+| 送信 | `cmd-production-order`、`orders-up`、`eighty-six`、`dataproduct-order-tracking`、`web-updates` |
+
+- API: `GET /api/orders/{orderId}`、`GET /api/orders/{orderId}/timeline` (無効のときは 404)。認証はないので、外部に公開しないでください。
+- スキーマ: `src/main/resources/avro/`。アプリは登録しません。
+- レプリカは 1 の前提です。
+
+有効にする前に必要なこと:
+
+1. qdca10 / qdca10pro を止める (完了の通知が二重になるため)。
+2. `src/main/resources/db/factory-integration.sql` を流す。
+3. 上の受信・送信・`.dlq` のトピックを作る。
+4. 送信と受信のスキーマを Apicurio に登録する。

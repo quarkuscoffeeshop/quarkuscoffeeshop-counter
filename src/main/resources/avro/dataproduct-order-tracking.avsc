@@ -1,0 +1,67 @@
+{
+  "type": "record",
+  "name": "OrderTracking",
+  "namespace": "io.quarkusdroneshop.dataproducts.ordertracking",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "orderId",
+      "type": "string"
+    },
+    {
+      "name": "stage",
+      "type": "string"
+    },
+    {
+      "name": "estimatedDueAt",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "deliveryStatus",
+      "type": "string"
+    },
+    {
+      "name": "lines",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "TrackedLine",
+          "fields": [
+            {
+              "name": "lineItemId",
+              "type": "string"
+            },
+            {
+              "name": "state",
+              "type": "string"
+            },
+            {
+              "name": "process",
+              "type": [
+                "null",
+                "string"
+              ],
+              "default": null
+            },
+            {
+              "name": "simulated",
+              "type": "boolean",
+              "default": false
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

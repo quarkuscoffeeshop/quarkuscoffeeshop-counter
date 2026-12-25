@@ -1,0 +1,188 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: quarkusdroneshop-counter
+  description: "quarkusdroneshop-counter のマイクロサービスです（注文調整）"
+  tags:
+    - latest
+    - a-cluster
+  labels:
+    app: counter
+  annotations:
+    github.com/project-slug: quarkusdroneshop/quarkusdroneshop-counter
+    backstage.io/kubernetes-id: quarkusdroneshop-counter
+    backstage.io/kubernetes-cluster: a-cluster
+    backstage.io/kubernetes-label-selector: app.kubernetes.io/instance=quarkusdroneshop-counter
+    argocd/app-name: quarkusdroneshop-counter
+    argocd/instance-name: a-cluster
+    tekton.dev/cicd: "true"
+    tekton.dev/type: pipeline
+    tektonci.io/pipeline: build-and-push-quarkusdroneshop-counter
+    tektonci.io/pipelineNamespace: quarkusdroneshop-cicd
+    janus-idp.io/tekton: "true"
+    rhdh.redhat.com/tekton-enabled: "true"
+    backstage.io/techdocs-ref: dir:.
+spec:
+  type: microservice
+  lifecycle: production
+  owner: user:default/nmushino
+  system: a-cluster
+  dependsOn:
+    - component:quarkusdroneshop-qdca10
+    - component:quarkusdroneshop-qdca10pro
+    - component:quarkusdroneshop-inventory
+    - resource:droneshopdb-asite-postgresql
+    - resource:shop-cluster-kafka-asite
+    - resource:shop-asite-orders-in
+    - resource:shop-bsite-orders-up
+  consumesApis:
+    - kafka-asite-orders-in
+    - kafka-bsite-orders-up
+  providesApis:
+    - kafka-asite-qdca10-in
+    - kafka-asite-qdca10pro-in
+    - kafka-asite-web-updates
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: kafka-asite-qdca10-in
+  description: "Kafka トピック: qdca10-in（QDCA10への注文指示）"
+  tags:
+    - kafka
+    - kafka-topic
+  annotations:
+    backstage.io/kubernetes-cluster: a-cluster
+    openmetadata/explore-url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-asite%3A9094.qdca10-in/schema"
+  links:
+    - url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-asite%3A9094.qdca10-in/schema"
+      title: データカタログ
+      icon: dashboard
+spec:
+  type: asyncapi
+  lifecycle: production
+  owner: user:default/nmushino
+  system: a-cluster
+  definition: |
+    asyncapi: 2.6.0
+    info:
+      title: qdca10-in
+      version: 1.0.0
+      description: カウンターからQDCA10への注文チケット送信トピック
+    servers:
+      production:
+        url: shop-cluster-kafka-bootstrap:9092
+        protocol: kafka
+    channels:
+      qdca10-in:
+        description: QDCA10への注文チケットを送信するトピック
+        publish:
+          operationId: sendQdca10Order
+          message:
+            name: OrderTicket
+            contentType: application/json
+            payload:
+              type: object
+              properties:
+                orderId:
+                  type: string
+                item:
+                  type: string
+                preparedBy:
+                  type: string
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: kafka-asite-qdca10pro-in
+  description: "Kafka トピック: qdca10pro-in（QDCA10Proへの注文指示）"
+  tags:
+    - kafka
+    - kafka-topic
+  annotations:
+    backstage.io/kubernetes-cluster: a-cluster
+    openmetadata/explore-url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-asite%3A9094.qdca10pro-in/schema"
+  links:
+    - url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-asite%3A9094.qdca10pro-in/schema"
+      title: データカタログ
+      icon: dashboard
+spec:
+  type: asyncapi
+  lifecycle: production
+  owner: user:default/nmushino
+  system: a-cluster
+  definition: |
+    asyncapi: 2.6.0
+    info:
+      title: qdca10pro-in
+      version: 1.0.0
+      description: カウンターからQDCA10Proへの注文チケット送信トピック
+    servers:
+      production:
+        url: shop-cluster-kafka-bootstrap:9092
+        protocol: kafka
+    channels:
+      qdca10pro-in:
+        description: QDCA10Proへの注文チケットを送信するトピック
+        publish:
+          operationId: sendQdca10proOrder
+          message:
+            name: OrderTicket
+            contentType: application/json
+            payload:
+              type: object
+              properties:
+                orderId:
+                  type: string
+                item:
+                  type: string
+                preparedBy:
+                  type: string
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: kafka-asite-web-updates
+  description: "Kafka トピック: web-updates（注文ステータス更新）"
+  tags:
+    - kafka
+    - kafka-topic
+  annotations:
+    backstage.io/kubernetes-cluster: a-cluster
+    openmetadata/explore-url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-asite%3A9094.web-updates/schema"
+  links:
+    - url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-asite%3A9094.web-updates/schema"
+      title: データカタログ
+      icon: dashboard
+spec:
+  type: asyncapi
+  lifecycle: production
+  owner: user:default/nmushino
+  system: a-cluster
+  definition: |
+    asyncapi: 2.6.0
+    info:
+      title: web-updates
+      version: 1.0.0
+      description: カウンターからWebへの注文ステータス更新トピック
+    servers:
+      production:
+        url: shop-cluster-kafka-bootstrap:9092
+        protocol: kafka
+    channels:
+      web-updates:
+        description: 注文ステータス更新をWebに送信するトピック
+        publish:
+          operationId: sendWebUpdate
+          message:
+            name: DashboardUpdate
+            contentType: application/json
+            payload:
+              type: object
+              properties:
+                orderId:
+                  type: string
+                status:
+                  type: string
+                item:
+                  type: string

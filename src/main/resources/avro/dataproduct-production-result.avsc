@@ -1,0 +1,51 @@
+{
+  "type": "record",
+  "name": "ProductionResult",
+  "namespace": "io.quarkusdroneshop.dataproducts.productionresult",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "workOrderId",
+      "type": "string"
+    },
+    {
+      "name": "orderId",
+      "type": "string"
+    },
+    {
+      "name": "lineItemId",
+      "type": "string"
+    },
+    {
+      "name": "goodQty",
+      "type": "int"
+    },
+    {
+      "name": "defectQty",
+      "type": "int"
+    },
+    {
+      "name": "completedAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "reworkPlanned",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "name": "failureReason",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    }
+  ]
+}

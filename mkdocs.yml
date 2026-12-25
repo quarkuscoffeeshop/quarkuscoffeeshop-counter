@@ -1,0 +1,8 @@
+site_name: 'Counter Microservice'
+docs_dir: docs
+nav:
+  - ホーム: index.md
+plugins:
+  - techdocs-core
+extra_css:
+  - stylesheets/github.css

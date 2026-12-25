@@ -1,0 +1,9 @@
+# このアプリの Pipeline・PVC・ConfigMap だけ。共通の Task・RBAC は、tekton-pipelines/common-functions を、先に適用する
+# (kustomize build ../../tekton-pipelines/common-functions | oc apply -f -)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - resources/droneshop-configmap.yaml
+  - pvc/pvc.yml
+  - pipeline/deploy-pipeline.yaml

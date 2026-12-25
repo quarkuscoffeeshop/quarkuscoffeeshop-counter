@@ -1,0 +1,76 @@
+{
+  "type": "record",
+  "name": "ProductionOrder",
+  "namespace": "io.quarkusdroneshop.commands",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "orderId",
+      "type": "string"
+    },
+    {
+      "name": "requestedAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "promisedDueAt",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "deliveryOption",
+      "type": "string",
+      "default": "NORMAL"
+    },
+    {
+      "name": "audience",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "name": "lines",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "ProductionOrderLine",
+          "fields": [
+            {
+              "name": "lineItemId",
+              "type": "string"
+            },
+            {
+              "name": "item",
+              "type": "string"
+            },
+            {
+              "name": "extraSeconds",
+              "type": "int",
+              "default": 0
+            },
+            {
+              "name": "partIds",
+              "type": {
+                "type": "array",
+                "items": "string"
+              },
+              "default": []
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# 本番扱いの counter (ArgoCD が管理する)。イメージは、品質ゲートを通ったものだけが、自動で差し替わる
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+  - route.yaml

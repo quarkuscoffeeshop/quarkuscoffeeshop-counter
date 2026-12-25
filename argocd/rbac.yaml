@@ -1,0 +1,30 @@
+# Pipeline (quarkusdroneshop-cicd の pipeline ServiceAccount) が、Application を更新・Sync できるようにする。
+# openshift-gitops が入っているクラスタにだけ、適用する。
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: quality-gate-release
+  namespace: openshift-gitops
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get", "list", "patch"]
+  # 完了時に、ArgoCD の画面の URL を、ログに出すため (Route の読み取りだけ)
+  - apiGroups: ["route.openshift.io"]
+    resources: ["routes"]
+    resourceNames: ["openshift-gitops-server"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: quality-gate-release-pipeline
+  namespace: openshift-gitops
+subjects:
+  - kind: ServiceAccount
+    name: pipeline
+    namespace: quarkusdroneshop-cicd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: quality-gate-release

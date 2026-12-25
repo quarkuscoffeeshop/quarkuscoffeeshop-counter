@@ -1,0 +1,50 @@
+{
+  "type": "record",
+  "name": "ProductionPlan",
+  "namespace": "io.quarkusdroneshop.dataproducts.productionplan",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "workOrderId",
+      "type": "string"
+    },
+    {
+      "name": "orderId",
+      "type": "string"
+    },
+    {
+      "name": "lineItemId",
+      "type": "string"
+    },
+    {
+      "name": "plannedStartAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "plannedEndAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "planVersion",
+      "type": "long"
+    },
+    {
+      "name": "attempt",
+      "type": "int",
+      "default": 1
+    },
+    {
+      "name": "status",
+      "type": "string"
+    }
+  ]
+}
