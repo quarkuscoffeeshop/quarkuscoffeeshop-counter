@@ -35,6 +35,11 @@
       "default": "NORMAL"
     },
     {
+      "name": "audience",
+      "type": "boolean",
+      "default": false
+    },
+    {
       "name": "lines",
       "type": {
         "type": "array",

@@ -83,6 +83,7 @@ public class FactoryService {
         request.put("requestedAt", placedAt.toEpochMilli());
         request.put("promisedDueAt", command.getPromisedDueAt());
         request.put("deliveryOption", command.getDeliveryOption() == null ? "NORMAL" : command.getDeliveryOption());
+        request.put("audience", command.isAudience());
         request.put("lines", requestLines);
 
         FactoryOrder order = new FactoryOrder();

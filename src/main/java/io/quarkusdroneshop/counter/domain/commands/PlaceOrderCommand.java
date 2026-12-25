@@ -35,6 +35,10 @@ public class PlaceOrderCommand {
   @JsonProperty("deliveryOption")
   private String deliveryOption;
 
+  /** 観客の QR コード注文。 */
+  @JsonProperty("audience")
+  private boolean audience;
+
   @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
   public PlaceOrderCommand(
           @JsonProperty("id") final String id,
@@ -126,6 +130,10 @@ public class PlaceOrderCommand {
 
   public Long getPromisedDueAt() {
     return promisedDueAt;
+  }
+
+  public boolean isAudience() {
+    return audience;
   }
 
   public String getDeliveryOption() {
