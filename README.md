@@ -79,3 +79,23 @@ docker run -i --network="host" \
 
 - [Quarkus](https://quarkus.io/)
 - [quarkusdroneshop.github.io](https://quarkusdroneshop.github.io)
+
+## 工場連携 (生産管理との接続と注文追跡)
+
+環境変数 `DRONESHOP_FACTORY_ENABLED=true` で有効になります。既定は無効で、今までと同じ動きです。
+
+| 向き | トピック |
+| --- | --- |
+| 受信 | `cmd-production-order-reply`、`dataproduct-production-plan`、`dataproduct-process-progress`、`dataproduct-production-result` (それぞれ `.dlq` に退避) |
+| 送信 | `cmd-production-order`、`orders-up`、`eighty-six`、`dataproduct-order-tracking`、`web-updates` |
+
+- API: `GET /api/orders/{orderId}`、`GET /api/orders/{orderId}/timeline` (無効のときは 404)。認証はないので、外部に公開しないでください。
+- スキーマ: `src/main/resources/avro/`。アプリは登録しません。
+- レプリカは 1 の前提です。
+
+有効にする前に必要なこと:
+
+1. qdca10 / qdca10pro を止める (完了の通知が二重になるため)。
+2. `src/main/resources/db/factory-integration.sql` を流す。
+3. 上の受信・送信・`.dlq` のトピックを作る。
+4. 送信と受信のスキーマを Apicurio に登録する。

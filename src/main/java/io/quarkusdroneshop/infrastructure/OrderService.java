@@ -18,6 +18,8 @@ import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.List;
+import io.quarkusdroneshop.infrastructure.factory.FactoryService;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
@@ -32,6 +34,12 @@ public class OrderService {
 
     @Inject
     ThreadContext threadContext;
+
+    @Inject
+    FactoryService factoryService;
+
+    @ConfigProperty(name = "droneshop.factory.enabled", defaultValue = "false")
+    boolean factoryEnabled;
 
     @Inject
     OrderRepository orderRepository;
@@ -75,6 +83,11 @@ public class OrderService {
 
         orderRepository.persist(orderRecord);
 
+        if (factoryEnabled) {
+            // 生産指示は、注文の保存と同じトランザクションで outbox に積む
+            factoryService.onOrderPlaced(placeOrderCommand, orderRecord);
+        }
+
         result.getOutboxEvents().forEach(exportedEvent -> {
             logger.debug("Firing event: {}", exportedEvent);
             event.fire(exportedEvent);
@@ -113,44 +126,28 @@ public class OrderService {
             allLineItems.addAll(orderRecord.getQdca10proLineItems());
         }
 
-        if (ticketUp.getStatus() == OrderStatus.CANCELLED) {
-            // 欠品(eighty-six)によるキャンセル。TicketUp には対象の lineItemId が
-            // 含まれているため、他の明細を巻き込まないよう明細IDで特定して更新する
-            // (FULFILLED の下のループのような「先頭の未完了明細」方式は使えない)。
-            for (LineItem li : allLineItems) {
-                if (li.getLineItemStatus() == LineItemStatus.CANCELLED
-                        || li.getLineItemStatus() == LineItemStatus.FULFILLED) {
-                    continue;
-                }
-                if (ticketUp.getLineItemId() != null
-                        && ticketUp.getLineItemId().toString().equals(li.getItemId())) {
-                    li.setLineItemStatus(LineItemStatus.CANCELLED);
-                    updates.add(new OrderUpdate(
-                        orderRecord.getOrderId().toString(),
-                        li.getItemId().toString(),
-                        li.getName(),
-                        li.getItem(),
-                        LineItemStatus.CANCELLED,
-                        ticketUp.getMadeBy()
-                    ));
-                    break;
-                }
+        // 完了も欠品のキャンセルも、通知の lineItemId の明細だけを更新する。
+        // 順不同に完成したり、同じ通知が 2 回届いたりしても、他の明細は変えない。
+        LineItemStatus newStatus = ticketUp.getStatus() == OrderStatus.CANCELLED
+                ? LineItemStatus.CANCELLED
+                : LineItemStatus.FULFILLED;
+        for (LineItem li : allLineItems) {
+            if (ticketUp.getLineItemId() == null || !ticketUp.getLineItemId().equals(li.getItemId())) {
+                continue;
             }
-        } else {
-            for (LineItem li : allLineItems) {
-                if (li.getLineItemStatus() != LineItemStatus.FULFILLED) {
-                    li.setLineItemStatus(LineItemStatus.FULFILLED);
-                    updates.add(new OrderUpdate(
-                        orderRecord.getOrderId().toString(),
-                        li.getItemId().toString(),
-                        li.getName(),
-                        li.getItem(),
-                        LineItemStatus.FULFILLED,
-                        ticketUp.getMadeBy()
-                    ));
-                    break;
-                }
+            if (li.getLineItemStatus() != LineItemStatus.CANCELLED
+                    && li.getLineItemStatus() != LineItemStatus.FULFILLED) {
+                li.setLineItemStatus(newStatus);
+                updates.add(new OrderUpdate(
+                    orderRecord.getOrderId(),
+                    li.getItemId(),
+                    li.getName(),
+                    li.getItem(),
+                    newStatus,
+                    ticketUp.getMadeBy()
+                ));
             }
+            break;
         }
 
         // Order 状態も更新（変更があったときのみ）

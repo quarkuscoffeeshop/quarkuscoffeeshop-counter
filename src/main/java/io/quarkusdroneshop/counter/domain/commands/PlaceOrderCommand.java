@@ -28,6 +28,13 @@ public class PlaceOrderCommand {
 
   private final Instant timestamp;
 
+  // 工場連携で使う省略可能な項目 (web が送る)
+  @JsonProperty("promisedDueAt")
+  private Long promisedDueAt;
+
+  @JsonProperty("deliveryOption")
+  private String deliveryOption;
+
   @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
   public PlaceOrderCommand(
           @JsonProperty("id") final String id,
@@ -115,6 +122,14 @@ public class PlaceOrderCommand {
 
   public Instant getTimestamp() {
     return timestamp;
+  }
+
+  public Long getPromisedDueAt() {
+    return promisedDueAt;
+  }
+
+  public String getDeliveryOption() {
+    return deliveryOption;
   }
 
 }

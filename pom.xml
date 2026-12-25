@@ -66,6 +66,12 @@
       <artifactId>quarkus-apicurio-registry-avro</artifactId>
     </dependency>
 
+    <!-- 工場連携の再送、配送完了、outbox の送り直し -->
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-scheduler</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-smallrye-health</artifactId>

@@ -23,6 +23,9 @@ public class KafkaService {
     OrderService orderService;
 
     @Inject
+    io.quarkusdroneshop.infrastructure.factory.FactoryRelay factoryRelay;
+
+    @Inject
     @Channel("web-updates")
     Emitter<DashboardUpdate> webUpdatesEmitter;
 
@@ -41,6 +44,7 @@ public class KafkaService {
 
         // トランザクション外でKafka送信
         result.getOrderUpdates().forEach(orderService::sendOrderUpdate);
+        factoryRelay.flush();
     }
 
     // dataproduct-order-events は ORDER_PLACED と LINE_ITEM_STATUS_CHANGED/ORDER_CANCELLED を

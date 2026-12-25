@@ -1,0 +1,51 @@
+{
+  "type": "record",
+  "name": "ProcessProgress",
+  "namespace": "io.quarkusdroneshop.dataproducts.processprogress",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "workOrderId",
+      "type": "string"
+    },
+    {
+      "name": "orderId",
+      "type": "string"
+    },
+    {
+      "name": "lineItemId",
+      "type": "string"
+    },
+    {
+      "name": "process",
+      "type": "string"
+    },
+    {
+      "name": "phase",
+      "type": "string"
+    },
+    {
+      "name": "occurredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "detectedColor",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    },
+    {
+      "name": "simulated",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

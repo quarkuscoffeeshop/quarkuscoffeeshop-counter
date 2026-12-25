@@ -22,6 +22,14 @@ public class CommandItem {
 
     public final BigDecimal price;
 
+    /** 組立の追加時間 (秒)。工場連携で使う。省略可 */
+    @com.fasterxml.jackson.annotation.JsonProperty("extraSeconds")
+    private int extraSeconds;
+
+    /** 見積り画面で選んだオプション部品。生産管理が在庫の引き当てに使う。 */
+    @com.fasterxml.jackson.annotation.JsonProperty("partIds")
+    private java.util.List<String> partIds;
+
     public CommandItem(String itemId, Item item, String name, BigDecimal price) {
         this.itemId = itemId != null ? itemId : UUID.randomUUID().toString();
         this.item = item;
@@ -81,5 +89,13 @@ public class CommandItem {
 
     public BigDecimal getPrice() {
         return price;
+    }
+    public int getExtraSeconds() {
+        return extraSeconds;
+    }
+
+
+    public java.util.List<String> getPartIds() {
+        return partIds == null ? java.util.List.of() : partIds;
     }
 }

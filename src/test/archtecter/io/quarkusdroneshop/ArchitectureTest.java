@@ -97,6 +97,7 @@ public class ArchitectureTest {
                 "org.eclipse.microprofile..",
                 "org.apache.kafka..",
                 "com.fasterxml..",
+                "tools.jackson..",
                 "org.slf4j..",
                 "org.jboss..",
                 "io.debezium..",
