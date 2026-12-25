@@ -1,5 +1,6 @@
 package io.quarkusdroneshop.counter.infrastructure;
 
+import org.junit.jupiter.api.AfterEach;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
@@ -214,5 +215,16 @@ public class FactoryIntegrationTest {
         r.put("completedAt", System.currentTimeMillis());
         r.put("reworkPlanned", rework);
         return r;
+    }
+
+    // ---- データ契約の品質条件 (request.md「データ契約」)。どのテストで出たメッセージも、満たすこと ----
+
+    @AfterEach
+    void publishedDataMeetsTheContract() {
+        relay.flush();
+        TestOutgoing<GenericRecord> avro = connector.sink("factory-avro");
+        for (GenericRecord r : FactoryIntegrationTest.<GenericRecord>sent(avro, "dataproduct-order-tracking")) {
+            assertFalse(r.get("orderId").toString().isBlank(), r.toString());
+        }
     }
 }
